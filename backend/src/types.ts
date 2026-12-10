@@ -64,7 +64,11 @@ export const requestSchema = z.strictObject({
 export type SummaryRequest = z.infer<typeof requestSchema>
 
 export const generatedSchema = z.strictObject({
-  summary: z.string().trim().min(1).max(2500),
+  sections: z.strictObject({
+    treatment: z.string().trim().min(1).max(500),
+    symptoms: z.string().trim().min(1).max(1200).nullable(),
+    reports: z.string().trim().min(1).max(1000).nullable(),
+  }),
   discussionQuestions: z.array(z.strictObject({
     question: z.string().trim().min(1).max(300),
     sourceRefs: z.array(id).min(1).max(12),
@@ -74,5 +78,6 @@ export const generatedSchema = z.strictObject({
 
 export type GeneratedContent = z.infer<typeof generatedSchema>
 export type TimelineItem = { date: string | null; dateLabel?: string; text: string; sourceRefs: string[] }
-export type SummaryData = GeneratedContent & { timeline: TimelineItem[]; notice: string }
+export type SummarySection = { key: 'treatment' | 'symptoms' | 'reports'; title: string; text: string }
+export type SummaryData = Omit<GeneratedContent, 'sections'> & { summary: string; summarySections: SummarySection[]; timeline: TimelineItem[]; notice: string }
 export type Result<T> = { code: string; msg: string; data: T | '' }

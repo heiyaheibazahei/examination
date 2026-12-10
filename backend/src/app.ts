@@ -16,7 +16,7 @@ function validationMessage(error: ZodError): string {
   return `${field || '请求内容'}：${issue.message}`
 }
 
-export function createApp({ generator, allowedOrigins, timeoutMs = 90_000 }: Options) {
+export function createApp({ generator, allowedOrigins, timeoutMs = 125_000 }: Options) {
   const app = express()
   app.disable('x-powered-by')
   app.use(cors({ origin: (origin, callback) => callback(null, !origin || allowedOrigins.includes(origin)) }))

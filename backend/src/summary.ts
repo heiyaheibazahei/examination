@@ -47,9 +47,18 @@ export function makeTimeline(input: SummaryRequest): TimelineItem[] {
 export function validateGenerated(raw: unknown, input: SummaryRequest): SummaryData | null {
   const parsed = generatedSchema.safeParse(raw)
   if (!parsed.success) return null
+  const { sections, ...generated } = parsed.data
+  if ((sections.symptoms === null) !== (input.symptoms.length === 0)) return null
+  if ((sections.reports === null) !== (input.reports.length === 0)) return null
   const allowed = new Set(['treatment', ...input.symptoms.map(item => item.id), ...input.reports.map(item => item.id)])
   if (parsed.data.discussionQuestions.some(item => item.sourceRefs.some(ref => !allowed.has(ref)))) return null
-  return { ...parsed.data, timeline: makeTimeline(input), notice: NOTICE }
+  const summarySections: SummaryData['summarySections'] = [
+    { key: 'treatment', title: '治疗背景', text: sections.treatment },
+    ...(sections.symptoms === null ? [] : [{ key: 'symptoms' as const, title: '症状变化', text: sections.symptoms }]),
+    ...(sections.reports === null ? [] : [{ key: 'reports' as const, title: '复查报告', text: sections.reports }]),
+  ]
+  const summary = summarySections.map(section => `${section.title}：${section.text}`).join('\n')
+  return { ...generated, summary, summarySections, timeline: makeTimeline(input), notice: NOTICE }
 }
 
 export type Generator = (input: SummaryRequest) => Promise<GeneratedContent>

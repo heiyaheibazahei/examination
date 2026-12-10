@@ -10,8 +10,10 @@ type Symptom = { id: string; name: string; startedOn: string | null; startedOnAp
 type Report = { id: string; examinedOn: string; conclusion: string }
 type TimelineItem = { date: string | null; dateLabel?: string; text: string; sourceRefs: string[] }
 type Question = { question: string; sourceRefs: string[] }
+type SummarySection = { key: 'treatment' | 'symptoms' | 'reports'; title: string; text: string }
 type SummaryData = {
   summary: string
+  summarySections: SummarySection[]
   timeline: TimelineItem[]
   discussionQuestions: Question[]
   missingInformation: string[]
@@ -53,6 +55,9 @@ function isSummaryData(value: unknown): value is SummaryData {
   if (!value || typeof value !== 'object') return false
   const data = value as Partial<SummaryData>
   return typeof data.summary === 'string'
+    && Array.isArray(data.summarySections)
+    && data.summarySections.length > 0
+    && data.summarySections.every(item => item && ['treatment', 'symptoms', 'reports'].includes(item.key) && typeof item.title === 'string' && typeof item.text === 'string')
     && Array.isArray(data.timeline)
     && data.timeline.every(item => item && typeof item.text === 'string' && Array.isArray(item.sourceRefs))
     && Array.isArray(data.discussionQuestions)
@@ -74,7 +79,7 @@ export default function App() {
   const [dateMode, setDateMode] = useState<DateMode>('unknown')
   const [reportDraft, setReportDraft] = useState<Report>(emptyReport)
   const [result, setResult] = useState<SummaryData | null>(null)
-  const [editedSummary, setEditedSummary] = useState('')
+  const [editedSections, setEditedSections] = useState<SummarySection[]>([])
   const [error, setError] = useState('')
   const [copied, setCopied] = useState(false)
 
@@ -153,7 +158,7 @@ export default function App() {
     setError('')
     setScreen('loading')
     const controller = new AbortController()
-    const timer = window.setTimeout(() => controller.abort(), 120_000)
+    const timer = window.setTimeout(() => controller.abort(), 210_000)
     try {
       const response = await fetch(`${API_BASE}/api/followup/generate-summary`, {
         method: 'POST',
@@ -166,11 +171,11 @@ export default function App() {
         throw new Error(body.msg || '生成结果不可用，请稍后重试。')
       }
       setResult(body.data)
-      setEditedSummary(body.data.summary)
+      setEditedSections(body.data.summarySections.map(section => ({ ...section })))
       setScreen('result')
     } catch (cause) {
       const message = cause instanceof DOMException && cause.name === 'AbortError'
-        ? '等待超过两分钟。后端可能正在启动，请稍后重试。'
+        ? '等待超过三分半钟。后端或模型服务可能繁忙，请稍后重试。'
         : cause instanceof Error && cause.message !== 'Failed to fetch'
           ? cause.message
           : '无法连接后端服务，请检查网络或稍后重试。'
@@ -184,7 +189,8 @@ export default function App() {
   async function copySummary() {
     if (!result) return
     const questions = result.discussionQuestions.map((item, index) => `${index + 1}. ${item.question}`).join('\n')
-    const text = `复诊摘要\n${editedSummary}\n\n讨论问题\n${questions}\n\n${NOTICE}`
+    const summary = editedSections.map(section => `${section.title}\n${section.text}`).join('\n\n')
+    const text = `复诊摘要\n${summary}\n\n讨论问题\n${questions}\n\n${NOTICE}`
     try {
       await navigator.clipboard.writeText(text)
       setCopied(true)
@@ -196,7 +202,7 @@ export default function App() {
     setScreen('home')
     setError('')
     setResult(null)
-    setEditedSummary('')
+    setEditedSections([])
     setTreatmentType('')
     setTreatmentStartedOn('')
     setCompletedOn('')
@@ -289,9 +295,9 @@ export default function App() {
 
       {screen === 'report' && <section className="subpage page-enter"><button className="back-link" onClick={() => { setError(''); setScreen('intake') }}>← 返回病例材料</button><div className="subpage-card"><div className="section-kicker">FOLLOW-UP REPORT</div><h1>复查报告</h1><p className="subpage-intro">只粘贴报告结论或相关文字，并先删除个人身份信息。</p><label className="field"><span>检查日期 <b>*</b></span><input type="date" max={today} value={reportDraft.examinedOn} onChange={event => setReportDraft({ ...reportDraft, examinedOn: event.target.value })} /></label><label className="field"><span>CT 报告结论 <b>*</b></span><textarea rows={7} maxLength={4000} placeholder="粘贴已去除姓名等身份信息的报告结论…" value={reportDraft.conclusion} onChange={event => setReportDraft({ ...reportDraft, conclusion: event.target.value })} /><small className="field-hint">{reportDraft.conclusion.length} / 4000 字符</small></label><div className="upload-placeholder"><span>⌁</span><div><strong>CT 影像文件上传 · 后续开放</strong><p>当前版本不接收 DICOM 文件。请填写报告文字完成本次整理。</p></div></div>{error && <div className="alert" role="alert">{error}</div>}<div className="subpage-footer"><button className="button subtle" onClick={() => { setError(''); setScreen('intake') }}>取消</button><button className="button primary" onClick={saveReport}>保存并返回 →</button></div></div></section>}
 
-      {screen === 'loading' && <section className="loading-page" role="status" aria-live="polite"><div className="loading-orbit"><span>✳</span></div><span className="section-kicker">ORGANIZING YOUR NOTES</span><h1>正在整理，请稍候</h1><p>正在把你填写的内容整理成时间线和复诊问题。免费后端首次启动可能需要约一分钟。</p><div className="loading-bar"><span /></div></section>}
+      {screen === 'loading' && <section className="loading-page" role="status" aria-live="polite"><div className="loading-orbit"><span>✳</span></div><span className="section-kicker">ORGANIZING YOUR NOTES</span><h1>正在整理，请稍候</h1><p>正在把你填写的内容整理成时间线和复诊问题。后端启动和模型生成可能需要一到两分钟。</p><div className="loading-bar"><span /></div></section>}
 
-      {screen === 'result' && result && <section className="result-page page-enter"><div className="page-heading"><div><span className="section-kicker">STEP 03 / READY FOR YOUR VISIT</span><h1>你的复诊准备摘要</h1><p>先核对内容，再复制给自己或带去复诊。</p></div><button className="button outline" onClick={() => setScreen('intake')}>← 返回修改</button></div><div className="result-grid"><div className="result-main"><section className="result-card"><div className="result-card-title"><span className="number-tag">01</span><h2>复诊摘要</h2><span className="editable-tag">可编辑</span></div><textarea className="summary-editor" aria-label="复诊摘要，可编辑" value={editedSummary} onChange={event => setEditedSummary(event.target.value)} rows={6} /></section><section className="result-card"><div className="result-card-title"><span className="number-tag">02</span><h2>讨论问题</h2></div>{result.discussionQuestions.length ? <ol className="question-list">{result.discussionQuestions.map((item, index) => <li key={`${index}-${item.question}`}>{item.question}</li>)}</ol> : <p className="muted">暂无讨论问题。</p>}</section><section className="result-card"><div className="result-card-title"><span className="number-tag">03</span><h2>待补充信息</h2></div>{result.missingInformation.length ? <ul className="info-list">{result.missingInformation.map((item, index) => <li key={`${index}-${item}`}>{item}</li>)}</ul> : <p className="muted">当前没有待补充的信息。</p>}</section></div><aside className="result-aside"><section className="result-card timeline-card"><div className="result-card-title"><span className="number-tag">04</span><h2>时间线</h2></div><div className="timeline">{result.timeline.map((item, index) => <div className="timeline-item" key={`${index}-${item.text}`}><time>{item.dateLabel || item.date || '日期未提供'}</time><p>{item.text}</p><small>来源：{item.sourceRefs.join('、')}</small></div>)}</div></section><div className="notice-card"><strong>请留意</strong><p>{NOTICE}</p></div></aside></div>{error && <div className="alert" role="alert">{error}</div>}<div className="result-footer"><button className="button primary large" onClick={copySummary}>{copied ? '已复制 ✓' : '复制复诊材料 ↗'}</button><button className="button subtle large" onClick={goHome}>返回开始首页</button></div></section>}
+      {screen === 'result' && result && <section className="result-page page-enter"><div className="page-heading"><div><span className="section-kicker">STEP 03 / READY FOR YOUR VISIT</span><h1>你的复诊准备摘要</h1><p>先核对内容，再复制给自己或带去复诊。</p></div><button className="button outline" onClick={() => setScreen('intake')}>← 返回修改</button></div><div className="result-grid"><div className="result-main"><section className="result-card"><div className="result-card-title"><span className="number-tag">01</span><h2>复诊摘要</h2><span className="editable-tag">可编辑</span></div><div className="summary-sections">{editedSections.map(section => <div className="summary-section" key={section.key}><label htmlFor={'summary-' + section.key}>{section.title}</label><textarea id={'summary-' + section.key} className="summary-editor" aria-label={section.title + '，可编辑'} value={section.text} onChange={event => setEditedSections(previous => previous.map(item => item.key === section.key ? { ...item, text: event.target.value } : item))} rows={Math.min(8, Math.max(3, Math.ceil(section.text.length / 28)))} /></div>)}</div></section><section className="result-card"><div className="result-card-title"><span className="number-tag">02</span><h2>讨论问题</h2></div>{result.discussionQuestions.length ? <ol className="question-list">{result.discussionQuestions.map((item, index) => <li key={`${index}-${item.question}`}>{item.question}</li>)}</ol> : <p className="muted">暂无讨论问题。</p>}</section><section className="result-card"><div className="result-card-title"><span className="number-tag">03</span><h2>待补充信息</h2></div>{result.missingInformation.length ? <ul className="info-list">{result.missingInformation.map((item, index) => <li key={`${index}-${item}`}>{item}</li>)}</ul> : <p className="muted">当前没有待补充的信息。</p>}</section></div><aside className="result-aside"><section className="result-card timeline-card"><div className="result-card-title"><span className="number-tag">04</span><h2>时间线</h2></div><div className="timeline">{result.timeline.map((item, index) => <div className="timeline-item" key={`${index}-${item.text}`}><time>{item.dateLabel || item.date || '日期未提供'}</time><p>{item.text}</p><small>来源：{item.sourceRefs.join('、')}</small></div>)}</div></section><div className="notice-card"><strong>请留意</strong><p>{NOTICE}</p></div></aside></div>{error && <div className="alert" role="alert">{error}</div>}<div className="result-footer"><button className="button primary large" onClick={copySummary}>{copied ? '已复制 ✓' : '复制复诊材料 ↗'}</button><button className="button subtle large" onClick={goHome}>返回开始首页</button></div></section>}
     </main>
 
     <footer className="site-footer"><span>复诊准备助手 · 用于信息整理与沟通</span><span>请以医疗团队的专业判断为准</span></footer>

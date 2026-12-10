@@ -13,7 +13,11 @@ const fixture = {
 }
 
 const generator: Generator = async () => ({
-  summary: '用户记录了治疗日期、咳嗽变化与报告文字。',
+  sections: {
+    treatment: '2026-04-01 开始手术治疗，2026-04-12 结束。',
+    symptoms: '2026-08-12 记录咳嗽，比之前加重。',
+    reports: '2026-05-20 的 CT 报告结论为术后改变。',
+  },
   discussionQuestions: [{ question: '近期咳嗽变化需要补充哪些信息？', sourceRefs: ['s1'] }],
   missingInformation: ['咳嗽出现的频率是否清楚？'],
 })
@@ -52,6 +56,8 @@ test('valid request returns grounded timeline and Result', async () => {
     const result = await response.json()
     assert.equal(response.status, 200)
     assert.equal(result.code, '200')
+    assert.deepEqual(result.data.summarySections.map((section: { key: string }) => section.key), ['treatment', 'symptoms', 'reports'])
+    assert.match(result.data.summary, /治疗背景：/)
     assert.equal(result.data.timeline.length, 4)
     assert.deepEqual(result.data.timeline.map((item: { sourceRefs: string[] }) => item.sourceRefs[0]), ['treatment', 'treatment', 'r1', 's1'])
     assert.match(result.data.notice, /不提供诊断/)
@@ -97,10 +103,29 @@ test('invalid input is rejected before calling AI', async () => {
 })
 
 test('model references outside the request are rejected', async () => {
-  await withServer(async () => ({ summary: '摘要', discussionQuestions: [{ question: '问题？', sourceRefs: ['made-up'] }], missingInformation: [] }), async base => {
+  await withServer(async () => ({ ...(await generator(fixture as never)), discussionQuestions: [{ question: '问题？', sourceRefs: ['made-up'] }] }), async base => {
     const response = await post(base, fixture)
     assert.equal(response.status, 502)
     assert.deepEqual(await response.json(), { code: '502', msg: '生成结果无法使用，请重试。', data: '' })
+  })
+})
+
+test('summary omits absent report section and rejects invented report text', async () => {
+  const input = { ...fixture, reports: [] }
+  const noReportGenerator: Generator = async () => {
+    const generated = await generator(fixture as never)
+    return { ...generated, sections: { ...generated.sections, reports: null } }
+  }
+  await withServer(noReportGenerator, async base => {
+    const response = await post(base, input)
+    const result = await response.json()
+    assert.equal(response.status, 200)
+    assert.deepEqual(result.data.summarySections.map((section: { key: string }) => section.key), ['treatment', 'symptoms'])
+    assert.doesNotMatch(result.data.summary, /复查报告：/)
+  })
+  await withServer(generator, async base => {
+    const response = await post(base, input)
+    assert.equal(response.status, 502)
   })
 })
 
@@ -137,12 +162,13 @@ test('GLM request uses Zhipu chat completions with structured JSON output', asyn
     assert.equal(body.messages[1].role, 'user')
     assert.equal(JSON.parse(body.messages[1].content).input.treatment.startedOn, fixture.treatment.startedOn)
     return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({
-      summary: '摘要', discussionQuestions: [], missingInformation: [],
+      sections: { treatment: '手术治疗。', symptoms: '有咳嗽。', reports: 'CT 报告结论为术后改变。' },
+      discussionQuestions: [], missingInformation: [],
     }) } }] }), { status: 200 })
   }
   const generate = createGlmGenerator('test-key', undefined, fakeFetch)
   assert.ok(generate)
-  assert.equal((await generate(fixture as never)).summary, '摘要')
+  assert.equal((await generate(fixture as never)).sections.treatment, '手术治疗。')
   assert.equal(called, true)
 })
 
