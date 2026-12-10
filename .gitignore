@@ -1,2 +1,8 @@
 devGuides/
 demands.txt
+rider_lung_ct/
+node_modules/
+dist/
+.env
+.env.local
+*.tsbuildinfo
