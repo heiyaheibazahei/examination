@@ -3,6 +3,7 @@ demands.txt
 rider_lung_ct/
 node_modules/
 dist/
+dist-test/
 .env
 .env.local
 *.tsbuildinfo

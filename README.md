@@ -4,12 +4,12 @@ A single-page tool that helps people organize post-treatment symptoms and CT **r
 
 ## Current status
 
-The frontend is implemented. The backend and Gemini API integration are planned but are not yet available. DICOM image upload is a future optional feature and is not part of the current frontend flow.
+The frontend and backend source code are implemented. The backend needs a valid Zhipu AI API key for live generation. DICOM image upload is a future optional feature and is not part of the current flow.
 
 ## Tech stack
 
 - Frontend: React, TypeScript, Vite, plain CSS
-- Planned backend: Node.js, TypeScript, Express, Zod, Gemini API
+- Backend: Node.js, TypeScript, Express, Zod, Zhipu AI GLM API
 - Planned hosting: Vercel for the frontend; Render for the backend
 
 ## Run locally
@@ -23,18 +23,31 @@ cp .env.example .env.local
 npm run dev
 ```
 
-Set `VITE_API_BASE_URL` in `.env.local` to the backend origin when it exists. In development, the frontend falls back to `http://localhost:3001` if the variable is omitted. To check the production build:
+The example `.env.local` points to the local backend at `http://localhost:3001`. In development, the frontend also falls back to this address if the variable is omitted. For Vercel deployment, set `VITE_API_BASE_URL` to the actual Render URL in Vercel's environment settings. In another terminal, start the backend:
 
 ```bash
-npm run build
+cd backend
+npm install
+cp .env.example .env
+# Replace the placeholder ZHIPU_API_KEY in .env with your own key.
+npm run dev
 ```
 
-Use **Try fictional example** on the landing page to explore the form without entering personal data. Generating a result requires the backend endpoint `POST /api/followup/generate-summary` to be running and to return the documented `Result` shape.
+The backend runs on port 3001 by default. Its local example allows both `localhost:5173` and `127.0.0.1:5173`. Set `FRONTEND_ORIGIN` to your deployed Vercel origin and `ZHIPU_API_KEY` to your Zhipu AI key when deploying to Render. `GLM_MODEL` defaults to `glm-5.3-flash`. The backend uses the [Zhipu chat completions API](https://docs.bigmodel.cn/api-reference/%E6%A8%A1%E5%9E%8B-api/%E5%AF%B9%E8%AF%9D%E8%A1%A5%E5%85%A8). It exposes `GET /api/system/health` and `POST /api/followup/generate-summary`, returning `{ "code": "...", "msg": "...", "data": ... }`.
+
+To check the builds and backend tests:
+
+```bash
+cd frontend && npm run build
+cd ../backend && npm run build && npm test
+```
+
+Use **Try fictional example** on the landing page to explore the form without entering personal data. Generating a result requires the backend and a working Zhipu AI API key.
 
 ## Known limitations
 
-- The backend is not implemented yet, so live summary generation currently shows a connection error.
+- Live GLM generation has not been verified without a user-provided API key. The backend returns a clear `503` response when the key is missing.
 - CT DICOM files cannot be uploaded. The form only accepts CT report text.
 - No account, database, or saved patient history is provided.
-- Users must remove identifying information before submitting report text. The future AI provider will receive the submitted text when generation is enabled.
+- Users must remove identifying information before submitting report text. Zhipu AI will receive the submitted text when generation is enabled.
 - Generated material must be checked against the original records and discussed with a clinical team; it is not a diagnosis or treatment recommendation.
