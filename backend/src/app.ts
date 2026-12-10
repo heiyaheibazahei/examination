@@ -5,7 +5,7 @@ import { AiError } from './glm.js'
 import { requestSchema, type Result, type SummaryData } from './types.js'
 import { validateGenerated, type Generator } from './summary.js'
 
-type Options = { generator: Generator | null; allowedOrigins: string[]; timeoutMs?: number }
+type Options = { generator: Generator | null; allowedOrigins: string[]; timeoutMs?: number; requestsPerHour?: number }
 const ok = <T>(data: T): Result<T> => ({ code: '200', msg: '', data })
 const fail = (code: number, msg: string): Result<never> => ({ code: String(code), msg, data: '' })
 
@@ -16,9 +16,11 @@ function validationMessage(error: ZodError): string {
   return `${field || '请求内容'}：${issue.message}`
 }
 
-export function createApp({ generator, allowedOrigins, timeoutMs = 125_000 }: Options) {
+export function createApp({ generator, allowedOrigins, timeoutMs = 125_000, requestsPerHour = 30 }: Options) {
   const app = express()
   app.disable('x-powered-by')
+  app.set('trust proxy', 1)
+  const requestCounts = new Map<string, { count: number; resetAt: number }>()
   app.use(cors({ origin: (origin, callback) => callback(null, !origin || allowedOrigins.includes(origin)) }))
   app.use(express.json({ limit: '20kb', strict: true }))
 
@@ -30,6 +32,18 @@ export function createApp({ generator, allowedOrigins, timeoutMs = 125_000 }: Op
     const parsed = requestSchema.safeParse(request.body)
     if (!parsed.success) { response.status(400).json(fail(400, validationMessage(parsed.error))); return }
     if (!generator) { response.status(503).json(fail(503, 'AI 服务暂时不可用，请稍后重试。')); return }
+    const now = Date.now()
+    if (requestCounts.size > 1000) {
+      for (const [ip, entry] of requestCounts) if (entry.resetAt <= now) requestCounts.delete(ip)
+    }
+    const ip = request.ip || request.socket.remoteAddress || 'unknown'
+    const previous = requestCounts.get(ip)
+    const entry = previous && previous.resetAt > now ? previous : { count: 0, resetAt: now + 60 * 60 * 1000 }
+    if (entry.count >= requestsPerHour || (requestCounts.size >= 10_000 && !previous)) {
+      response.status(429).json(fail(429, '请求过于频繁，请稍后重试。')); return
+    }
+    entry.count += 1
+    requestCounts.set(ip, entry)
 
     let timer: ReturnType<typeof setTimeout> | undefined
     try {

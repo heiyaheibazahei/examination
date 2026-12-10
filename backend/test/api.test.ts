@@ -22,8 +22,8 @@ const generator: Generator = async () => ({
   missingInformation: ['咳嗽出现的频率是否清楚？'],
 })
 
-async function withServer(ai: Generator | null, run: (base: string) => Promise<void>) {
-  const server = createApp({ generator: ai, allowedOrigins: ['http://localhost:5173'] }).listen(0, '127.0.0.1')
+async function withServer(ai: Generator | null, run: (base: string) => Promise<void>, requestsPerHour = 30) {
+  const server = createApp({ generator: ai, allowedOrigins: ['http://localhost:5173'], requestsPerHour }).listen(0, '127.0.0.1')
   try {
     if (!server.listening) await once(server, 'listening')
     const address = server.address() as AddressInfo
@@ -135,6 +135,17 @@ test('missing AI configuration returns 503 with Result', async () => {
     assert.equal(response.status, 503)
     assert.equal((await response.json()).code, '503')
   })
+})
+
+test('valid generation requests are limited per client without blocking health checks', async () => {
+  await withServer(generator, async base => {
+    assert.equal((await post(base, fixture)).status, 200)
+    assert.equal((await post(base, fixture)).status, 200)
+    const limited = await post(base, fixture)
+    assert.equal(limited.status, 429)
+    assert.deepEqual(await limited.json(), { code: '429', msg: '请求过于频繁，请稍后重试。', data: '' })
+    assert.equal((await fetch(`${base}/api/system/health`)).status, 200)
+  }, 2)
 })
 
 test('malformed JSON returns 400 with Result', async () => {

@@ -10,7 +10,7 @@ The frontend and backend source code are implemented. The backend needs a valid 
 
 - Frontend: React, TypeScript, Vite, plain CSS
 - Backend: Node.js, TypeScript, Express, Zod, Zhipu AI GLM API
-- Planned hosting: Vercel for the frontend; Render for the backend
+- Hosting target: Vercel for the frontend; Render for the backend. See [DEPLOYMENT.md](DEPLOYMENT.md).
 
 ## Run locally
 
@@ -46,7 +46,7 @@ Use **Try fictional example** on the landing page to explore the form without en
 
 ## Known limitations
 
-- Live GLM generation has not been verified without a user-provided API key. The backend returns a clear `503` response when the key is missing.
+- The backend returns `503` when the AI key is missing. The public generation endpoint has a basic per-IP in-memory limit; it is not a substitute for account-based quotas.
 - CT DICOM files cannot be uploaded. The form only accepts CT report text.
 - No account, database, or saved patient history is provided.
 - Users must remove identifying information before submitting report text. Zhipu AI will receive the submitted text when generation is enabled.
